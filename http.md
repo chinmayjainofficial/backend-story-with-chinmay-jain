@@ -1,112 +1,308 @@
-### _1. Core Principles of HTTP_
+# HTTP for Backend Engineers: Notes
 
-HTTP (Hypertext Transfer Protocol) is an application-layer protocol (Layer 7 in the OSI model) used by clients and servers to communicate. It is built on two fundamental ideas:
+Scope: the HTTP topics used in ~90% of codebases. Network-level details (TCP, TLS, OSI) are only touched briefly.
 
-- _Statelessness:_ The server retains no memory of past interactions. Every request is entirely self-contained and must include all the necessary information (like authentication tokens or cookies) for the server to process it.
-  - Benefits: This simplifies server architecture and improves scalability, because a single server doesn't need to keep track of user sessions, and a server crash won't destroy a client's state.
-- _Client-Server Model:_ Communication is always initiated by the client (e.g., a web browser) to request resources or actions, and the server waits for these requests to process and respond.
+---
 
-### _2. Transport Protocol & HTTP Versions_
+## 1. HTTP Basics
 
-HTTP relies on a reliable, connection-based transport protocol, almost universally **TCP (Transmission Control Protocol)**. Over the years, HTTP has evolved to improve how these TCP connections are handled:
+HTTP is how browsers (clients) talk to servers. Two core ideas:
 
-- _HTTP 1.0:_ Opened a new TCP connection for every single request and response, which was highly inefficient and slow.
-- _HTTP 1.1:_ Introduced _persistent connections_ (`keep-alive`) as the default, allowing multiple requests to be sent over a single reused connection.
-- _HTTP 2.0:_ Introduced multiplexing (multiple requests/responses concurrently on one connection), binary framing, header compression, and server push.
-- _HTTP 3.0:_ Replaced TCP with QUIC (built over UDP) to establish faster connections and handle packet loss better, eliminating head-of-line blocking.
+### Statelessness
 
-### _3. Anatomy of HTTP Messages_
+- The server keeps **no memory** of past requests.
+- Every request must be **self-contained**: it carries auth tokens, cookies, headers, method and URL.
+- **Benefits:**
+  - _Simplicity_: no session storage on the server.
+  - _Scalability_: any server can handle any request, and a crash doesn't lose session state.
+- State is layered on top using **cookies, sessions, tokens** (logins, shopping carts).
 
-Client-server communication happens via structured text messages.
+### Client-Server Model
 
-- _Request Message (Client to Server):_ Contains a Request Method (e.g., GET/POST), the Resource URL, the HTTP version, Host domain, Headers, a blank line, and an optional Request Body.
-- _Response Message (Server to Client):_ Contains the HTTP version, a Status Code (e.g., 200), a Status Value (e.g., OK), Headers, a blank line, and the Response Body.
+- **Client** (browser/app) always **initiates**; **server** hosts resources and responds (HTML, JSON, errors, files).
+- HTTP and HTTPS are treated as interchangeable here. HTTPS = HTTP + TLS encryption.
 
-### _4. HTTP Headers_
+### Transport
 
-Headers are key-value pairs that act as metadata for the package being transmitted, allowing the system to be highly extensible and act as a "remote control" to dictate server behavior.
+- HTTP needs a **reliable** transport, so it uses **TCP** (connection-based, 3-way handshake) rather than UDP.
+- Backend engineers work mostly at **OSI Layer 7 (application layer)**.
 
-- _Request Headers:_ Sent by the client to provide context (e.g., `User-Agent` identifies the browser, `Authorization` sends credentials).
-- _General Headers:_ Apply to both requests and responses (e.g., `Date`, `Connection`, `Cache-Control`).
-- _Representation Headers:_ Describe the message body (e.g., `Content-Type` for media format like JSON/HTML, `Content-Length` for byte size, `Content-Encoding` for gzip compression).
-- _Security Headers:_ Protect against attacks (e.g., `Strict-Transport-Security` forces HTTPS, `Content-Security-Policy` prevents cross-site scripting, `Set-Cookie` with HTTP-only flags).
+---
 
-### _5. HTTP Methods and Idempotency_
+## 2. Evolution of HTTP
 
-Methods define the semantic _intent_ of the client's request.
+| Version | Key features                                                                                                                                    |
+| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| **1.0** | New connection for every request, which is inefficient                                                                                          |
+| **1.1** | Persistent connections (reuse TCP), chunked transfer encoding, better caching. Most used.                                                       |
+| **2.0** | Multiplexing over one connection, binary framing, header compression (HPACK), server push                                                       |
+| **3.0** | Built on **QUIC** over **UDP**, faster connection setup, lower latency, better packet-loss handling, multiplexing without head-of-line blocking |
 
-- _GET:_ Fetches data from the server without modifying anything.
-- _POST:_ Submits new data to the server (includes a request body).
-- _PATCH:_ Partially updates an existing resource.
-- _PUT:_ Completely replaces an existing resource with the provided body.
-- _DELETE:_ Removes a resource.
-- _OPTIONS:_ Inquires about the server's capabilities (used heavily in CORS).
+Takeaway: client and server establish a network connection and exchange messages.
 
-_Idempotency_ is a crucial concept here:
+---
 
-- _Idempotent Methods:_ Can be executed multiple times and yield the exact same result on the server state (e.g., GET, PUT, DELETE).
-- _Non-Idempotent Methods:_ Running them multiple times creates different results (e.g., submitting a POST request twice creates two separate resources).
+## 3. HTTP Messages
 
-### _6. Cross-Origin Resource Sharing (CORS)_
+**Request:** `Method + URL + HTTP version` → `Headers` → blank line → `Body`
 
-Browsers enforce a Same-Origin Policy, blocking web apps from making requests to different domains (origins). CORS is a security mechanism to bypass this safely.
+**Response:** `HTTP version + Status code` → `Headers` → blank line → `Body`
 
-- _Simple Requests:_ (Usually GET or POST with standard headers/content types). The browser automatically adds an `Origin` header. If the server allows the request, it replies with the `Access-Control-Allow-Origin` header containing the client's domain (or a `*` wildcard). If missing, the browser blocks the response.
-- _Pre-flight Requests:_ Triggered if a request uses a non-simple method (PUT/DELETE), requires authorization headers, or uses a `application/json` content type.
-  - The browser first fires an _OPTIONS_ request asking the server if the route supports the intended method and headers.
-  - The server replies with a `204 No Content` status, explicitly listing allowed origins, methods, headers, and a `max-age` to cache this configuration.
-  - If successful, the browser then sends the actual, original request.
+The blank line marks the end of the headers.
 
-### _7. Standardized Status Codes_
+---
 
-Status codes are three-digit numbers that act as a universal language to indicate the outcome of a request.
+## 4. HTTP Headers
 
-- _1xx (Informational):_ Indicates headers received; client can proceed (e.g., `100 Continue` for large uploads).
-- _2xx (Success):_
-  - `200 OK`: Successful operation.
-  - `201 Created`: Usually follows a POST request.
-  - `204 No Content`: Successful, but no body to return (used in OPTIONS or DELETE).
-- _3xx (Redirection):_
-  - `301 Moved Permanently`: The resource has a new URL.
-  - `302 Found/Temporary Redirect`: Temporarily forward to a new route.
-  - `304 Not Modified`: Tells the client to use its locally cached version.
-- _4xx (Client Errors):_
-  - `400 Bad Request`: Invalid data format sent by client.
-  - `401 Unauthorized`: Missing or invalid authentication token.
-  - `403 Forbidden`: Authenticated, but lacks necessary permissions.
-  - `404 Not Found`: Incorrect URL or deleted resource.
-  - `405 Method Not Allowed`: Using the wrong method for a route.
-  - `409 Conflict`: Business logic violation (e.g., duplicate username).
-  - `429 Too Many Requests`: Client has hit rate limits.
-- _5xx (Server Errors):_
-  - `500 Internal Server Error`: An unhandled exception crashed the server.
-  - `501 Not Implemented`: Feature not yet supported.
-  - `502 Bad Gateway` / `504 Gateway Timeout`: Issues originating from proxies or load balancers failing to reach upstream servers.
-  - `503 Service Unavailable`: Server down or under maintenance.
+- **Key-value pairs** carrying metadata about the request/response.
+- **Why not put it in the URL or body?** Parcel analogy: the address is written on the outside so handlers don't have to open the package each time. Intermediaries can read metadata without parsing the body.
 
-### _8. HTTP Caching_
+### Types of Headers
 
-Caching reuses previously downloaded responses to save bandwidth and load times.
+| Category           | Purpose                               | Examples                                                                                                            |
+| ------------------ | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| **Request**        | Info about the client/request         | `User-Agent`, `Authorization`, `Accept`                                                                             |
+| **General**        | Apply to both request and response    | `Date`, `Cache-Control`, `Connection`                                                                               |
+| **Representation** | Describe the body                     | `Content-Type`, `Content-Length`, `Content-Encoding`, `ETag`                                                        |
+| **Security**       | Harden the browser/server interaction | `HSTS`, `Content-Security-Policy`, `X-Frame-Options`, `X-Content-Type-Options`, cookie flags (`HttpOnly`, `Secure`) |
 
-- When a client first fetches a resource, the server responds with the payload alongside three headers: `Cache-Control` (sets max duration), `ETag` (a unique hash of the payload), and `Last-Modified`.
-- On subsequent requests, the client sends conditional headers: `If-None-Match` (carrying the ETag) or `If-Modified-Since`.
-- If the data on the server hasn't changed, the server saves bandwidth by sending an empty `304 Not Modified` response, instructing the browser to use its cached copy. If it has changed, it sends a `200 OK` with the new data and a new ETag.
+**Security headers explained:**
 
-### _9. Content Negotiation and Compression_
+- **HSTS**: forces HTTPS, prevents downgrade attacks.
+- **CSP**: restricts content sources, helps prevent XSS.
+- **X-Frame-Options**: blocks iframe embedding, prevents clickjacking.
+- **X-Content-Type-Options**: stops MIME sniffing.
+- **HttpOnly / Secure cookies**: JS can't read them, and they are sent only over HTTPS.
 
-Clients and servers can negotiate the best format to exchange data.
+### Two Big Ideas
 
-- The client sends preferences via `Accept` (e.g., `application/json` vs `application/xml`), `Accept-Language` (e.g., `en` vs `es`), and `Accept-Encoding` (e.g., `gzip`).
-- The server responds with the appropriate format.
-- _Compression:_ By negotiating an encoding like `gzip`, a server can drastically compress text responses (e.g., shrinking a 26MB JSON payload down to 3.8MB) to save massive amounts of network bandwidth.
+1. **Extensibility**: new headers can be added (including custom `X-...` headers) without changing the protocol.
+2. **Remote control**: headers let the client steer server behavior (content negotiation, caching control, authentication).
 
-### _10. Handling Large Data Transfers_
+---
 
-- _Large Client Uploads (Images/Video):_ Standard JSON is terrible for binary data. Instead, clients use a `multipart/form-data` request. This breaks the file into chunks separated by a unique string delimiter defined in the `boundary` header.
-- _Large Server Downloads:_ To prevent timing out, the server streams the file in chunks using `Content-Type: text/event-stream` and `Connection: keep-alive`. The browser continually appends these chunks until the transfer finishes.
+## 5. HTTP Methods
 
-### _11. Security (SSL/TLS & HTTPS)_
+Methods define the **intent** of a request.
 
-- _TLS (Transport Layer Security):_ The modern, secure replacement for the outdated SSL protocol.
-- It encrypts data in transit to prevent interception (eavesdropping) or tampering, utilizing certificates to verify the server's identity.
-- _HTTPS:_ Simply the standard HTTP protocol wrapped inside a secure TLS connection.
+| Method      | Purpose                                          | Has body?  |
+| ----------- | ------------------------------------------------ | ---------- |
+| **GET**     | Fetch data, must not modify anything             | No         |
+| **POST**    | Create data                                      | Yes        |
+| **PATCH**   | Partial update (selective replacement)           | Yes        |
+| **PUT**     | Full replacement of the resource                 | Yes        |
+| **DELETE**  | Remove a resource                                | Usually no |
+| **OPTIONS** | Ask server capabilities (used in CORS preflight) | No         |
+
+**Rule of thumb:** use **PATCH** unless you specifically need a full replacement (**PUT**).
+
+### Idempotent vs Non-Idempotent
+
+Idempotent means repeating the call gives the same result.
+
+- **Idempotent:** GET, PUT, DELETE
+  - GET: same data every time.
+  - PUT: replacing with the same data gives the same state.
+  - DELETE: a resource can only be deleted once.
+- **Non-idempotent:** **POST**. Submitting twice creates two resources.
+
+---
+
+## 6. CORS (Cross-Origin Resource Sharing)
+
+### Background
+
+- **Same-Origin Policy:** browsers block web pages from requesting a different origin (domain/port) by default.
+- **CORS** lets servers declare who may access them.
+- Example: frontend `example.com` calling `api.anotherexample.com` is cross-origin. Different ports on localhost also count (`:5173` → `:3000`).
+
+### Simple Request Flow
+
+1. Browser adds the `Origin` header automatically.
+2. Server checks the origin against its CORS policy.
+3. If allowed, the response includes `Access-Control-Allow-Origin` (the client's origin or `*`).
+4. Browser checks for that header. If it is **missing or mismatched, the browser blocks the response** and shows a CORS error in the console.
+
+Simple methods: `GET`, `POST`, `HEAD`.
+
+### Preflight Request Flow
+
+A cross-origin request needs a preflight if **any** of these is true:
+
+1. Method is not GET/POST/HEAD (e.g. PUT, DELETE).
+2. It has non-simple headers (e.g. `Authorization`, custom headers).
+3. `Content-Type` is not `application/x-www-form-urlencoded`, `multipart/form-data` or `text/plain`. **JSON triggers a preflight**, so most API calls do.
+
+**Preflight = an `OPTIONS` request sent before the real one.**
+
+Preflight request headers:
+
+- `Origin`
+- `Access-Control-Request-Method` (e.g. PUT)
+- `Access-Control-Request-Headers` (e.g. authorization, content-type)
+- No body.
+
+Preflight response (typically `204 No Content`):
+
+- `Access-Control-Allow-Origin`: allowed origin or `*`
+- `Access-Control-Allow-Methods`: e.g. GET, POST, PUT, DELETE
+- `Access-Control-Allow-Headers`: e.g. Content-Type, Authorization
+- `Access-Control-Max-Age`: how long the browser can cache the preflight result (e.g. 24h), saving bandwidth
+
+If every check passes, the browser sends the **actual request**.
+
+### Demo takeaways (Burp Suite)
+
+- Removing `Access-Control-Allow-Origin` from the server makes the browser block the response.
+- The preflight `OPTIONS` call appears in the network tab before the real call.
+- Max-Age was set to 0 in the demo for testing.
+
+---
+
+## 7. Response Status Codes
+
+Status codes communicate the result in a **standardized, language-agnostic** way. Clients can act on them directly (e.g. 401 → log the user out, 400 → ask the user to fix the form).
+
+| Range   | Meaning       |
+| ------- | ------------- |
+| **1xx** | Informational |
+| **2xx** | Success       |
+| **3xx** | Redirection   |
+| **4xx** | Client error  |
+| **5xx** | Server error  |
+
+### 1xx
+
+- **100 Continue**: headers accepted, client may send the body (large uploads).
+- **101 Switching Protocols**: e.g. HTTP → WebSocket.
+
+### 2xx
+
+- **200 OK**: general success.
+- **201 Created**: new resource created (POST).
+- **204 No Content**: success with nothing to return (preflight responses, DELETE).
+
+### 3xx
+
+- **301 Moved Permanently**: use the new URL from now on (e.g. `/user` → `/person`).
+- **302 Found (Temporary Redirect)**: temporary, keep using the original URL (campaigns).
+- **304 Not Modified**: the cached copy is still valid (used with ETag / conditional GET).
+
+### 4xx
+
+- **400 Bad Request**: invalid or malformed data.
+- **401 Unauthorized**: missing, invalid or expired credentials.
+- **403 Forbidden**: authenticated but lacks permission (user A deleting user B's resource).
+- **404 Not Found**: resource or URL doesn't exist.
+- **405 Method Not Allowed**: wrong HTTP method for the route.
+- **409 Conflict**: e.g. duplicate folder name.
+- **429 Too Many Requests**: rate limiting.
+
+### 5xx
+
+- **500 Internal Server Error**: unexpected unhandled failure (details hidden from the client for security).
+- **501 Not Implemented**: feature or method not supported yet.
+- **502 Bad Gateway**: proxy got an invalid response from upstream (Nginx, load balancers).
+- **503 Service Unavailable**: down or overloaded, try again later.
+- **504 Gateway Timeout**: upstream didn't respond in time.
+
+---
+
+## 8. HTTP Caching
+
+Store copies of responses to reduce load time, bandwidth and server load.
+
+### Key Headers
+
+- **`Cache-Control`**: how long to cache (e.g. `max-age=10`).
+- **`ETag`**: a hash/identifier of the response version.
+- **`Last-Modified`**: when the resource last changed.
+
+### Conditional Request Flow
+
+1. **First GET**: server returns `200` + body + `Cache-Control`, `ETag`, `Last-Modified`.
+2. **Next GET**: client sends `If-None-Match` (the ETag) and `If-Modified-Since`.
+3. If unchanged → server returns **`304 Not Modified`** (no body) and the client uses its cache.
+4. If the resource was updated → server returns **`200`** with the new body and a **new ETag**.
+
+### Caveats
+
+- Servers must manually manage ETags. Forgetting to update one means clients keep **stale data**.
+- Modern alternative: client-side caching libraries like **React Query** give the client full control over when to refetch.
+- HTTP caching is still fine for simple use cases.
+
+---
+
+## 9. Content Negotiation
+
+Client and server agree on the best representation of the data.
+
+| Type           | Request header    | Example                       |
+| -------------- | ----------------- | ----------------------------- |
+| **Media type** | `Accept`          | `application/json`, XML, HTML |
+| **Language**   | `Accept-Language` | English, Spanish              |
+| **Encoding**   | `Accept-Encoding` | gzip, deflate, br, zstd       |
+
+Demo: changing `Accept-Language` to Spanish returned Spanish content, and changing `Accept` to XML returned XML.
+
+---
+
+## 10. HTTP Compression
+
+- Falls under content negotiation (`Accept-Encoding` → response `Content-Encoding: gzip`).
+- Demo with an 11,000-entry JSON file:
+  - **With gzip: ~3.8 MB**
+  - **Without compression: ~26 MB**
+- The server compresses, the browser decompresses automatically. This saves a lot of bandwidth for large responses.
+
+---
+
+## 11. Persistent Connections & Keep-Alive
+
+- **HTTP/1.0**: one TCP connection per request, which is slow and resource-heavy.
+- **HTTP/1.1**: connections are **persistent by default** and reused for multiple requests.
+- **`Connection: keep-alive`**: can explicitly request this, with optional `timeout` and `max` parameters.
+- **`Connection: close`**: closes the connection after the response (the 1.0 default behavior).
+- Good to know, but the defaults work fine and you rarely touch it.
+
+---
+
+## 12. Large Requests & Responses
+
+### Multipart Requests (uploads)
+
+- Used for **files** (images, video, audio).
+- `Content-Type: multipart/form-data; boundary=...`
+- The **boundary** is a delimiter that separates the parts of the binary body.
+- Use multipart whenever sending large files to the server.
+
+### Chunked / Streaming Responses
+
+- The server streams a large response in chunks.
+- Headers: `Content-Type: text/event-stream` and `Connection: keep-alive`.
+- The client appends the chunks as they arrive until the transfer is complete.
+
+---
+
+## 13. SSL, TLS and HTTPS
+
+- **SSL**: original encryption protocol, now **outdated** (vulnerabilities).
+- **TLS**: modern, secure replacement. It encrypts data in transit and uses **certificates** to authenticate the server. It prevents eavesdropping and tampering.
+- **HTTPS** = HTTP running over TLS. It protects credentials and sensitive data from interception.
+- Not something you work with directly at the application level.
+
+---
+
+## Quick Revision Cheatsheet
+
+- HTTP is **stateless** and **client-initiated**, and runs over **TCP** (HTTP/3 uses QUIC/UDP).
+- Headers = metadata (request / general / representation / security).
+- Methods carry intent. PUT, DELETE and GET are idempotent, POST is not. Prefer PATCH over PUT.
+- **JSON + Authorization header ⇒ CORS preflight (`OPTIONS`)**.
+- Browsers **block** cross-origin responses lacking `Access-Control-Allow-Origin`.
+- Status codes: 2xx ok, 3xx redirect, 4xx client fault, 5xx server fault. Know 200/201/204, 301/302/304, 400/401/403/404/405/409/429, 500/502/503/504.
+- Caching: `Cache-Control` + `ETag` + `Last-Modified` → conditional GET → `304`.
+- Negotiation: `Accept`, `Accept-Language`, `Accept-Encoding`.
+- gzip can cut payload size dramatically (26 MB → 3.8 MB in the demo).
+- Uploads → **multipart**. Large responses → **chunked / event-stream**.
+- HTTPS = HTTP + **TLS**.
